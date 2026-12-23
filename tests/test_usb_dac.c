@@ -89,6 +89,7 @@ static void clock_rates(void)
     assert(offers(4, 705600) && !offers(4, 768000));
     DAC(AS(1, 2, 16, 712));
     assert(offers(2, 1411200) && !dac_fits(&d, 4, 48000) && !dac_fits(&d, 0, 48000) && !dac_fits(&d, 5, 48000) && !dac_fits(&d, 255, 48000) && !dac_fits(&d, 2, 0));
+    assert(!dac_fits(&d, 2, 524288000) && !dac_fits(&d, 2, UINT32_MAX));
 
     /* it won't list them: tried, when the player wants that, and within 2 s whatever happens */
     answer = 0;
@@ -99,10 +100,25 @@ static void clock_rates(void)
     stuck_clock = true; clock_hz = 1; t = now_ns;
     assert(!dac_try_rates(&d, 0) && now_ns - t < 2000000000);
     mute = true; t = now_ns;
-    assert(!dac_try_rates(&d, 0) && now_ns - t < 2000000000);
+    assert(!dac_try_rates(&d, 0) && now_ns - t <= 2000000000);
     mute = stuck_clock = false;
     only[0] = only[1] = 0;
     answer = 14;
+}
+
+/* A thousand copies of its selector, on itself or on nothing, and no answers: a few requests, not one each. */
+static void many_selectors(void)
+{
+    static uint8_t b[sizeof dac + 1000 * 8];
+    for (int input = 40; input <= 41; input++) {
+        memcpy(b, dac, sizeof dac);
+        for (int i = 0; i < 1000; i++) memcpy(b + sizeof dac + 8 * i, (uint8_t[]){ 8, 0x24, 0x0b, 40, 1, (uint8_t)input, 0, 0 }, 8);
+        assert(dac_parse(&d, b, sizeof b));
+        mute = true; asked = 0;
+        dac_clock(&d, 0, b, sizeof b);
+        assert(asked <= 12);
+        mute = false;
+    }
 }
 
 static void setting_it(void)
@@ -120,8 +136,13 @@ static void setting_it(void)
     stuck_clock = true; t = now_ns;
     assert(!dac_set(&d, 0, 2, 48000) && d.why && !d.a && now_ns - t <= 500000000);
     mute = true; t = now_ns;
-    assert(!dac_set(&d, 0, 2, 48000) && now_ns - t <= 1000000000);   /* one request, not one a look */
+    assert(!dac_set(&d, 0, 2, 48000) && now_ns - t <= 2000000000);   /* two requests, not one a look */
     mute = stuck_clock = false;
+    for (int i = 1; i <= 3; i++) {   /* one slow answer, to any of the three requests of a change: it plays, unless the change itself got lost */
+        clock_hz = 44100; slow_at = i; t = now_ns;
+        assert(dac_set(&d, 0, 2, 48000) == (i != 2) && !slow_at && now_ns - t <= 1500000000);
+        assert(dac_set(&d, 0, 2, 96000));
+    }
     unplugged = true;
     assert(!dac_set(&d, 0, 2, 48000) && !dac_rate(&d, 0));
     unplugged = false;
@@ -152,7 +173,9 @@ static void packets(void)
                 assert(frames + 2 >= (uint64_t)rate[r] * S && frames <= (uint64_t)rate[r] * S);
             }
     for (int i = 0; i < 1000; i++) dac_packets(&d, x[0], 125);
-    assert(d.phase == (dac_packets(&d, x[0], 125), d.phase));
+    uint32_t was = d.phase;
+    dac_packets(&d, x[0], 125);
+    assert(d.phase == was);
     DAC(AS(1, 4, 32, 784));
     d.set[2].out_shift = 2;   /* a packet every 0.5 ms */
     assert(dac_set(&d, 0, 4, 48000) && !dac_packets(&d, x[0], 125) && dac_packets(&d, x[0], 1000) == 48 && x[0]->number_of_packets == 2);
@@ -224,6 +247,7 @@ int main(void)
 {
     descriptors();
     clock_rates();
+    many_selectors();
     setting_it();
     packets();
     feedback();

@@ -84,6 +84,7 @@ static int find_clock(const usb_dac *d, int fd, const uint8_t *b, size_t n, int 
                     if (pin && pin <= e[4] && pin + 4 < e[0]) next = e[4 + pin];
                 }
                 if (e[2] == 0x0c && e[0] == 7) next = e[4];                         /* multiplier */
+                if (e[2] >= 0x0a && e[2] <= 0x0c) break;                            /* ids are used once: copies would each cost a request */
             }
         }
         if (!next) return 0;
@@ -105,7 +106,7 @@ static const dac_setting *setting(const usb_dac *d, uint8_t bytes)
 bool dac_fits(const usb_dac *d, uint8_t bytes, uint32_t rate)
 {
     const dac_setting *a = setting(d, bytes);
-    return a && rate && ((((uint64_t)nominal(rate) << a->out_shift) + 0xffff) >> 16) + 1 <= most(a);
+    return a && rate && rate <= rates[N_RATES - 1] && ((((uint64_t)nominal(rate) << a->out_shift) + 0xffff) >> 16) + 1 <= most(a);
 }
 
 static void offer(usb_dac *d, uint32_t rate)
@@ -141,20 +142,26 @@ uint32_t dac_rate(const usb_dac *d, int fd)
     return control(fd, 0xa1, 1, 0x0100, unit(d, d->clock), r, 4) == 4 ? get32(r) : 0;
 }
 
-/* Looks up to `looks` times, 50 ms apart: clocks need a moment to settle. A DAC that doesn't answer at all isn't asked again. */
+/* After a request that failed: is it no use asking on? Unplugged, or a second one timed out. One slow answer is forgiven: a clock may be
+ * settling. More would keep the caller waiting a second each. */
+static bool gone(int *late) { return errno == ENODEV || (errno == ETIMEDOUT && ++*late > 1); }
+
+/* Looks up to `looks` times, 50 ms apart: clocks need a moment to settle. False with errno set: it is gone. */
 static bool set_rate(usb_dac *d, int fd, uint32_t rate, int looks)
 {
     uint8_t w[4] = { (uint8_t)rate, (uint8_t)(rate >> 8), (uint8_t)(rate >> 16), (uint8_t)(rate >> 24) };
+    int late = 0;
     errno = 0;
     if (dac_rate(d, fd) == rate) return true;
-    if (errno == ETIMEDOUT || errno == ENODEV) return false;
-    if (control(fd, 0x21, 1, 0x0100, unit(d, d->clock), w, 4) < 0 && (errno == ETIMEDOUT || errno == ENODEV)) return false;
+    if (gone(&late)) return false;
+    if (control(fd, 0x21, 1, 0x0100, unit(d, d->clock), w, 4) < 0 && gone(&late)) return false;
     for (int i = 0; i < looks; i++) {
         nanosleep(&(struct timespec){ 0, 50000000 }, NULL);
         errno = 0;
         if (dac_rate(d, fd) == rate) return true;
-        if (errno == ETIMEDOUT || errno == ENODEV) return false;
+        if (gone(&late)) return false;
     }
+    errno = 0;
     return false;
 }
 
@@ -164,7 +171,7 @@ bool dac_try_rates(usb_dac *d, int fd)
     for (unsigned i = 0; i < N_RATES; i++) {
         if (!dac_fits(d, 2, rates[i]) && !dac_fits(d, 3, rates[i]) && !dac_fits(d, 4, rates[i])) continue;
         if (set_rate(d, fd, rates[i], 3)) offer(d, rates[i]);
-        else if (errno == ETIMEDOUT || errno == ENODEV) break;
+        else if (errno) break;
     }
     return d->nf || no(d, "it takes no rate we know");
 }

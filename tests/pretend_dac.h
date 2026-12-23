@@ -22,6 +22,7 @@ static uint32_t clock_hz = 48000, asks;   /* its rate; the feedback it gives */
 static uint32_t only[4];              /* rates its clock takes; none: all */
 static int settle;                    /* how many times it still tells the old rate after a change */
 static bool unplugged, no_transfers, stuck_clock, mute;   /* mute: requests time out */
+static int slow_at;                   /* this request from now on times out, that one only; 0: none */
 static int claimed, given_back, alt_now = -1, asked;
 static struct { struct usbdevfs_urb *u; uint64_t end; } q[2][16];   /* [1]: feedback */
 static int qn[2];
@@ -42,7 +43,7 @@ static int control_(struct usbdevfs_ctrltransfer *c)
     static uint32_t told, wanted;
     static int left;
     asked++;
-    if (mute) { now_ns += (uint64_t)c->timeout * 1000000; errno = ETIMEDOUT; return -1; }
+    if (mute || (slow_at && !--slow_at)) { now_ns += (uint64_t)c->timeout * 1000000; errno = ETIMEDOUT; return -1; }
     if (c->bRequest == 2) {
         if (exact && c->wLength > answer) { errno = EPIPE; return -1; }
         int n = answer < c->wLength ? answer : c->wLength;

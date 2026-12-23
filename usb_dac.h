@@ -26,7 +26,7 @@ typedef struct {
     dac_setting set[3];            /* for 2, 3 and 4 bytes; alt 0: not offered */
     dac_format f[DAC_FORMATS];     /* what it plays, after dac_clock or dac_try_rates */
     unsigned nf;
-    const dac_setting *a;          /* the one that is set; NULL: stopped */
+    const dac_setting *a;          /* the one that is set; NULL: stopped. Points into this struct: don't copy it */
     uint32_t rate;
     const char *why;               /* the last reason for a false */
     /* the module's own */
@@ -39,16 +39,16 @@ typedef struct {
 bool dac_parse(usb_dac *d, const uint8_t *desc, size_t n);
 bool dac_fits(const usb_dac *d, uint8_t bytes, uint32_t rate);   /* a setting can carry it; whether the clock can, dac_clock says */
 
-/* With both interfaces claimed. These wait for the DAC. */
+/* With both interfaces claimed. These wait for the DAC. Times are for one that answers; one that doesn't adds up to 2 s to each. */
 bool dac_clock(usb_dac *d, int fd, const uint8_t *desc, size_t n);   /* finds the clock and fills f; none if it won't list its rates */
-bool dac_try_rates(usb_dac *d, int fd);                              /* then: tries each, up to 2 s */
+bool dac_try_rates(usb_dac *d, int fd);                              /* then: tries each, up to 2.5 s */
 uint32_t dac_rate(const usb_dac *d, int fd);                         /* what its clock runs at; 0: no answer */
 bool dac_stop(usb_dac *d, int fd);                                   /* ends every transfer: take them back before dac_set */
 /* Stops it first if that wasn't done. Up to 0.5 s; at once if the clock is right, and if all is as it was it isn't even stopped.
  * Every dac_set starts the fraction at 0. A changed format or rate forgets the feedback too. */
 bool dac_set(usb_dac *d, int fd, uint8_t bytes, uint32_t rate);
 
-/* While it plays: no system calls. Both requests are filled in but for buffer and usercontext, which stay as they are.
+/* While it plays, so only after a dac_set that said true: no system calls. Both requests are filled in but for buffer and usercontext, which stay as they are.
  * They have at most us / 125 packets (feedback: at least one). */
 uint32_t dac_packets(usb_dac *d, struct usbdevfs_urb *x, unsigned us);   /* sound that long: its frames. 0: too short for this DAC */
 void dac_keep(usb_dac *d);   /* that piece will go, in this order. Until then dac_packets says the same again */
