@@ -129,8 +129,13 @@ __attribute__((unused)) static int fake_sleep(const struct timespec *t, struct t
 #define AS(alt, sub, bits, max) \
     9, 4, 1, alt, 2, 1, 2, 0x20, 0,   16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,   6, 0x24, 2, 1, sub, bits, \
     7, 5, 0x01, 5, (max) & 255, (max) >> 8, 1,   8, 0x25, 1, 0, 0, 0, 0, 0,   7, 5, 0x81, 0x11, 4, 0, 4
-#define HEAD \
-    18, 1, 0, 2, 0xef, 2, 1, 64, 1, 2, 3, 4, 0, 1, 1, 2, 3, 1,                           \
+/* The same for raw data of 4 bytes; `also` 1: and PCM. */
+#define RAW(alt, also, max) \
+    9, 4, 1, alt, 2, 1, 2, 0x20, 0,   16, 0x24, 1, 1, 0, 1, also, 0, 0, 0x80, 2, 3, 0, 0, 0, 0,   6, 0x24, 2, 1, 4, 32, \
+    7, 5, 0x01, 5, (max) & 255, (max) >> 8, 1,   8, 0x25, 1, 0, 0, 0, 0, 0,   7, 5, 0x81, 0x11, 4, 0, 4
+#define HEAD HEAD_OF(1, 2)
+#define HEAD_OF(vl, vh)   /* its maker's number */ \
+    18, 1, 0, 2, 0xef, 2, 1, 64, vl, vh, 3, 4, 0, 1, 1, 2, 3, 1,                           \
     9, 2, 0, 0, 2, 1, 0, 0x80, 50,                                                       \
     9, 4, 0, 0, 0, 1, 1, 0x20, 0,                                                  /* control interface */ \
     9, 0x24, 1, 0, 2, 8, 0, 0, 0,                                                        \

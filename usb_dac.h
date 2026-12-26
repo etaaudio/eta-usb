@@ -11,19 +11,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { DAC_FORMATS = 33 };
+enum { DAC_FORMATS = 44, DAC_DSD = 0x84 };   /* DAC_DSD stands where `bytes` do: native DSD, 4 bytes a sample */
 
 typedef struct {
     uint8_t alt, ep_out, ep_fb, subslot, bits, ch, term;   /* subslot: bytes a sample */
     unsigned out_max, out_shift, fb_max, fb_shift;         /* bytes a packet; one every 1 << shift microframes (0.125 ms) */
 } dac_setting;
 
-typedef struct { uint8_t bytes; uint32_t rate; } dac_format;   /* 2, 3 or 4 bytes a sample, little endian */
+typedef struct { uint8_t bytes; uint32_t rate; } dac_format;   /* 2, 3 or 4 bytes a sample, little endian; or DAC_DSD */
 
 typedef struct {
     int ac_if, as_if;              /* the two interfaces to claim: control, sound */
     bool more;                     /* it has other audio or MIDI interfaces too */
     dac_setting set[3];            /* for 2, 3 and 4 bytes; alt 0: not offered */
+    dac_setting raw;               /* for "raw data" of 4 bytes and nothing else; alt 0: none. Its descriptors can't say that this is DSD */
+    bool dsd;                      /* the player's, after dac_parse: it knows that raw is DSD, and the byte order. Else raw is never used: loud noise */
     dac_format f[DAC_FORMATS];     /* what it plays, after dac_clock or dac_try_rates */
     unsigned nf;
     const dac_setting *a;          /* the one that is set; NULL: stopped. Points into this struct: don't copy it */

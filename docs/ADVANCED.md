@@ -22,7 +22,7 @@ Nothing to install here: start at [ETA](https://github.com/etaaudio/ETA).
 ## What it drives
 
 USB Audio 2 DACs at high speed, with two channels, 16 to 32 bits, 44.1 to 1411.2 kHz, that tell their own pace (explicit feedback).
-Not yet: native DSD. DSD as DoP goes over it like any 24 bit sound.
+Native DSD: `raw` is the setting a DAC calls "raw data" and nothing else. Its descriptors can't say that this is DSD, or in which byte order, so a player that knows sets `dsd` after `dac_parse`; without that it is never used. DSD as DoP goes over it like any 24 bit sound.
 
 ## For programmers
 
