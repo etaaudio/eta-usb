@@ -33,6 +33,7 @@ typedef struct {
     int clock;
     bool stopped;
     uint32_t nominal, fb, phase, next;   /* 16.16 frames a microframe */
+    unsigned scale;                      /* what its feedback is counted in, as scaled() found it; 0: not known yet */
 } usb_dac;
 
 /* From the descriptors alone (read from the usbfs file), before the DAC is touched. dac_parse starts afresh. */

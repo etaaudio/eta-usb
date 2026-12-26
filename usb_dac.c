@@ -200,6 +200,7 @@ bool dac_set(usb_dac *d, int fd, uint8_t bytes, uint32_t rate)
     d->a = a;
     d->rate = rate;
     d->nominal = d->fb = nominal(rate);
+    d->scale = 0;
     return true;
 }
 
@@ -238,6 +239,17 @@ void dac_ask_feedback(const usb_dac *d, struct usbdevfs_urb *x, unsigned us)
     fill_in(x, d->a->ep_fb, packs, packs * len);
 }
 
+/* A feedback value as 16.16 frames a microframe; 0: far from the rate that plays. Some DACs count in 10.14, or a millisecond, or both: from a
+ * quarter to eight times as much. Only one of these can come within 1/8 of the rate, and the DAC is held to it. */
+static uint32_t scaled(usb_dac *d, uint32_t f)
+{
+    for (unsigned s = d->scale ? d->scale : 1; s <= (d->scale ? d->scale : 6); s++) {
+        uint32_t v = f << 2 >> (s - 1);
+        if (v >= d->nominal - d->nominal / 8 && v <= d->nominal + d->nominal / 8) { d->scale = s; return v; }
+    }
+    return 0;
+}
+
 dac_fb dac_feedback(usb_dac *d, const struct usbdevfs_urb *x)   /* the average of its valid values */
 {
     const uint8_t *b = x->buffer;
@@ -248,11 +260,13 @@ dac_fb dac_feedback(usb_dac *d, const struct usbdevfs_urb *x)   /* the average o
     for (int i = 0; i < x->number_of_packets; off += x->iso_frame_desc[i].length, i++) {
         const struct usbdevfs_iso_packet_desc *p = &x->iso_frame_desc[i];
         if (p->status || p->actual_length < 3) continue;
-        uint32_t f = b[off] | (uint32_t)b[off + 1] << 8 | (uint32_t)b[off + 2] << 16 | (p->actual_length > 3 ? (uint32_t)b[off + 3] << 24 : 0);
-        if (f < d->nominal - d->nominal / 8 || f > d->nominal + d->nominal / 8) { odd |= f != 0; continue; }   /* 0: not running yet */
-        sum += f < top ? f : top;
+        uint32_t f = b[off] | (uint32_t)b[off + 1] << 8 | (uint32_t)b[off + 2] << 16 | (p->actual_length > 3 ? (b[off + 3] & 15u) << 24 : 0);   /* some leave rubbish in the top 4 bits */
+        uint32_t v = scaled(d, f);
+        if (!v) { odd |= f != 0; continue; }   /* 0: not running yet */
+        sum += v < top ? v : top;
         n++;
     }
     if (n) d->fb = (uint32_t)((sum + n / 2) / n);
+    else if (odd) d->scale = 0;   /* found from a false start, perhaps: look again */
     return n ? DAC_FB_OK : odd ? DAC_FB_ODD : DAC_FB_NONE;
 }

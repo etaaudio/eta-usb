@@ -209,6 +209,37 @@ static void feedback(void)
     free(b);
 }
 
+/* However a DAC counts, 100 ppm fast is followed, at every rate; a false start doesn't hold it to the wrong count. */
+static void feedback_scales(void)
+{
+    static const uint32_t rate[] = { 44100, 48000, 192000, 768000, 1411200 };
+    uint8_t buf[4];
+    struct usbdevfs_urb *b = urb(1);
+    b->buffer = buf;
+    assert(parse(dac, sizeof dac));
+    for (int k = 0; k < 5; k++)
+        for (int s = -2; s <= 3; s++) {   /* 10.14, .., 16.16, 10.14 a ms, .., 16.16 a ms */
+            d.a = &d.set[0];
+            d.set[0].out_max = 1024;   /* room for all of them */
+            d.scale = 0;
+            d.nominal = d.fb = nominal(rate[k]);
+            uint32_t want = d.nominal + d.nominal / 10000, said = s < 0 ? want >> -s : want << s;
+            dac_ask_feedback(&d, b, 125);
+            b->iso_frame_desc[0].actual_length = said >> 24 ? 4 : 3;
+            put32(buf, said);
+            assert(dac_feedback(&d, b) == DAC_FB_OK && d.fb <= want && want - d.fb < 4);
+            b->iso_frame_desc[0].actual_length = 4;
+            put32(buf, said | 0xa0000000);
+            assert(dac_feedback(&d, b) == DAC_FB_OK && want - d.fb < 4);
+            put32(buf, s < 0 ? said << 1 : said >> 1);   /* now it counts otherwise: ignored once, then followed */
+            assert(dac_feedback(&d, b) == DAC_FB_ODD && want - d.fb < 4);
+            assert(dac_feedback(&d, b) == DAC_FB_OK && want - d.fb < 8);
+        }
+    d.scale = 3;
+    assert(dac_set(&d, 0, 2, 48000) && !d.scale);   /* another format: found anew */
+    free(b);
+}
+
 static int damaged(int times)   /* cut short anywhere, then damaged at random (the same way every time) */
 {
     for (size_t n = 0; n < sizeof dac; n++) parse(dac, n);
@@ -251,6 +282,7 @@ int main(void)
     setting_it();
     packets();
     feedback();
+    feedback_scales();
     int n = 300000, still = damaged(n);
     assert(still > 0 && still < n);
     printf("usb_dac: ok (%d of %d damaged ones still usable)\n", still, n);
