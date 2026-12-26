@@ -1,30 +1,16 @@
-# eta-usb
+<p align="center"><img src="https://raw.githubusercontent.com/etaaudio/ETA/main/docs/images/logo/eta-player.png" alt="ETA USB logo" width="128"></p>
+<h1 align="center">ETA USB</h1>
+<p align="center">The part of ETA that talks to a USB DAC.</p>
 
-What a USB DAC is and how to talk to it, for ETA's players that drive one directly, without Linux's sound system.
+**Just want to play music? You don't need anything from this page.**
 
-It reads the DAC's description, finds its clock, sets the sample rate, sizes each packet and follows the DAC's own pace, so the sound
-arrives bit-perfect at the speed the DAC asks for. It doesn't choose the DAC, queue the sound or keep the time: each player does that
-its own way.
+- On your computer: [get ETA for Mac or Windows](https://github.com/etaaudio/ETA/releases/latest).
+- On a Raspberry Pi: [get ODE](https://github.com/etaaudio/open-design-endpoint-gentoo#set-it-up), which has the receiver on it.
 
-**Status (2026-12-23):** new. Taken from [eta-receiver](https://github.com/etaaudio/eta-receiver) and
-[Lyte OS](https://github.com/etaaudio/lyte-os), which had a copy each and will move to this one. Tested against a pretend DAC only:
-this version hasn't played on a real one yet.
+This is a building block for programmers. ETA and ODE are built from parts like this one.
 
-```
-eta-usb ─▶ eta-receiver ─▶ ETA, ODE
-     └───▶ Lyte OS
-```
+Under the [MIT licence](LICENSE).
 
-Nothing to install here: start at [ETA](https://github.com/etaaudio/ETA).
+---
 
-## What it drives
-
-USB Audio 2 DACs at high speed, with two channels, 16 to 32 bits, 44.1 to 1411.2 kHz, that tell their own pace (explicit feedback).
-Not yet: native DSD. DSD as DoP goes over it like any 24 bit sound.
-
-## For programmers
-
-`usb_dac.h` says how to use it. Two files, C11, no threads, no allocation. `sh tests/run.sh` on Linux.
-`tests/pretend_dac.h` is a DAC in pretend time that players can test against too.
-
-MIT, see `LICENSE`.
+**[Advanced](docs/ADVANCED.md)**: what it drives, its status, and using it in your own program.
