@@ -7,7 +7,7 @@
 
 static const uint32_t rates[] = { 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000, 1411200 };
 enum { N_RATES = sizeof rates / sizeof rates[0], RANGES = 64 };
-_Static_assert(DAC_FORMATS == 3 * N_RATES, "room for every rate in every format");
+_Static_assert(DAC_FORMATS == 4 * N_RATES, "room for every rate in every format");
 
 static uint32_t get32(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
 static bool no(usb_dac *d, const char *why) { d->why = why; return false; }
@@ -25,17 +25,18 @@ static unsigned ep_bytes(const uint8_t *e) { unsigned w = e[4] | (unsigned)e[5] 
 bool dac_parse(usb_dac *d, const uint8_t *b, size_t n)
 {
     dac_setting c = { 0 };
-    int ac = -1, as_if = -1;
-    bool as = false, pcm = false;
+    int ac = -1, as_if = -1, raw_if = -1;
+    bool as = false, pcm = false, raw = false;
     *d = (usb_dac){ .ac_if = -1, .as_if = -1 };
     for (size_t i = 0;;) {
         bool end = i + 2 > n || b[i] < 2 || i + b[i] > n;
         const uint8_t *e = b + i;
         if (end || e[1] == 4) {   /* a new interface setting: is the one before it usable? */
             int k = c.subslot - 2;
-            if (as && pcm && c.ch == 2 && c.ep_out && c.ep_fb && k >= 0 && k <= 2 && c.bits <= c.subslot * 8 && c.bits >= (k ? 24 : 16) &&
-                c.out_max && c.out_max <= 1024 && c.out_shift <= 3 && c.fb_shift <= 5 && c.fb_max >= 3 &&
-                c.bits > d->set[k].bits && (d->as_if < 0 || d->as_if == as_if)) {   /* of two alike, the one with more bits */
+            bool ok = as && c.ch == 2 && c.ep_out && c.ep_fb && c.out_max && c.out_max <= 1024 && c.out_shift <= 3 && c.fb_shift <= 5 && c.fb_max >= 3;
+            if (ok && raw && c.subslot == 4 && !d->raw.alt) { d->raw = c; raw_if = as_if; }
+            if (ok && pcm && k >= 0 && k <= 2 && c.bits <= c.subslot * 8 && c.bits >= (k ? 24 : 16) && c.bits > d->set[k].bits &&
+                (d->as_if < 0 || d->as_if == as_if)) {   /* of two alike, the one with more bits */
                 d->set[k] = c;
                 d->as_if = as_if;
                 d->ac_if = ac;
@@ -47,10 +48,11 @@ bool dac_parse(usb_dac *d, const uint8_t *b, size_t n)
                 c = (dac_setting){ .alt = e[3] };
                 as_if = e[2];
                 as = true;
-                pcm = false;
+                pcm = raw = false;
             }
         } else if (as && e[1] == 0x24 && e[0] >= 16 && e[2] == 1) {
             c.term = e[3]; pcm = e[5] == 1 && (e[6] & 1); c.ch = e[10];
+            raw = e[5] == 1 && !(e[6] | e[7] | e[8]) && e[9] == 0x80;
         } else if (as && e[1] == 0x24 && e[0] >= 6 && e[2] == 2) {
             c.subslot = e[4]; c.bits = e[5];
         } else if (as && e[1] == 5 && e[0] >= 7 && (e[3] & 3) == 1) {
@@ -60,6 +62,7 @@ bool dac_parse(usb_dac *d, const uint8_t *b, size_t n)
         }
         i += b[i];
     }
+    if (raw_if != d->as_if) d->raw.alt = 0;
     for (size_t i = 0; i + 2 <= n && b[i] >= 2 && i + b[i] <= n; i += b[i])
         d->more |= b[i + 1] == 4 && b[i] >= 9 && b[i + 5] == 1 && b[i + 2] != d->ac_if && b[i + 2] != d->as_if;
     return (d->as_if >= 0 && d->ac_if >= 0) || no(d, "no stereo USB Audio 2 output with feedback");
@@ -99,6 +102,7 @@ static unsigned most(const dac_setting *a) { return a->out_max / (a->subslot * 2
 
 static const dac_setting *setting(const usb_dac *d, uint8_t bytes)
 {
+    if (bytes == DAC_DSD) return d->dsd && d->raw.alt ? &d->raw : NULL;
     return bytes >= 2 && bytes <= 4 && d->set[bytes - 2].alt ? &d->set[bytes - 2] : NULL;
 }
 
@@ -111,7 +115,8 @@ bool dac_fits(const usb_dac *d, uint8_t bytes, uint32_t rate)
 
 static void offer(usb_dac *d, uint32_t rate)
 {
-    for (uint8_t b = 2; b <= 4; b++) if (dac_fits(d, b, rate) && d->nf < DAC_FORMATS) d->f[d->nf++] = (dac_format){ b, rate };
+    static const uint8_t all[] = { 2, 3, 4, DAC_DSD };
+    for (int i = 0; i < 4; i++) if (dac_fits(d, all[i], rate) && d->nf < DAC_FORMATS) d->f[d->nf++] = (dac_format){ all[i], rate };
 }
 
 bool dac_clock(usb_dac *d, int fd, const uint8_t *desc, size_t n)
@@ -169,7 +174,7 @@ bool dac_try_rates(usb_dac *d, int fd)
 {
     d->nf = 0;
     for (unsigned i = 0; i < N_RATES; i++) {
-        if (!dac_fits(d, 2, rates[i]) && !dac_fits(d, 3, rates[i]) && !dac_fits(d, 4, rates[i])) continue;
+        if (!dac_fits(d, 2, rates[i]) && !dac_fits(d, 3, rates[i]) && !dac_fits(d, 4, rates[i]) && !dac_fits(d, DAC_DSD, rates[i])) continue;
         if (set_rate(d, fd, rates[i], 3)) offer(d, rates[i]);
         else if (errno) break;
     }

@@ -63,6 +63,25 @@ static void descriptors(void)
     pin = 1;
 }
 
+/* Raw data plays only when the player says that it is DSD. */
+static void raw_dsd(void)
+{
+    static const uint8_t b[] = { HEAD, AS(1, 2, 16, 388), AS(2, 4, 32, 776), RAW(3, 0, 776) };
+    ranges[0] = 1; ranges[1] = 0; range(0, 44100, 768000, 0); answer = 14;
+    assert(parse(b, sizeof b) && d.raw.alt == 3 && !d.dsd && offers(4, 88200) && !offers(DAC_DSD, 88200) && !dac_fits(&d, DAC_DSD, 88200) && !dac_set(&d, 0, DAC_DSD, 88200));
+    assert(dac_parse(&d, b, sizeof b) && !d.nf);
+    d.dsd = true;
+    assert(dac_clock(&d, 0, b, sizeof b) && offers(DAC_DSD, 88200) && offers(DAC_DSD, 705600) && !offers(DAC_DSD, 1411200) && offers(4, 88200));
+    assert(dac_set(&d, 0, 4, 176400) && alt_now == 2 && dac_set(&d, 0, DAC_DSD, 176400) && alt_now == 3 && d.a == &d.raw && dac_set(&d, 0, 2, 44100) && alt_now == 1);
+    DAC(AS(1, 4, 32, 776), RAW(3, 1, 776));   /* PCM and raw in one: not raw */
+    assert(!d.raw.alt);
+    DAC(AS(1, 4, 32, 776));
+    d.dsd = true;                              /* there is none, whatever the player says */
+    assert(!dac_fits(&d, DAC_DSD, 88200) && !dac_set(&d, 0, DAC_DSD, 88200));
+    static const uint8_t only_raw[] = { HEAD, RAW(1, 0, 776) };
+    assert(!parse(only_raw, sizeof only_raw) && !d.raw.alt);
+}
+
 static void clock_rates(void)
 {
     /* two single rates and a range; what a packet can't hold is left out */
@@ -279,6 +298,7 @@ int main(void)
     descriptors();
     clock_rates();
     many_selectors();
+    raw_dsd();
     setting_it();
     packets();
     feedback();
